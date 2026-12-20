@@ -63,6 +63,9 @@ jobs:
           unzip -o "$ZIP_FILE"
           test -f PUBG_Mobile_Toolkit/settings.gradle
           test -f PUBG_Mobile_Toolkit/app/build.gradle
+          mkdir -p PUBG_Mobile_Toolkit/app/src/main/java/com/kindmops/toolkit
+          cp source-overrides/MainActivity.java PUBG_Mobile_Toolkit/app/src/main/java/com/kindmops/toolkit/MainActivity.java
+          echo "Updated interactive training screen applied."
           echo "Project extracted successfully."
 
       - name: Build APK
