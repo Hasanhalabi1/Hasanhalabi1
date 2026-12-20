@@ -4,6 +4,14 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.content.Context;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.SharedPreferences;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -15,6 +23,10 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Spinner;
+import android.widget.ArrayAdapter;
+import android.widget.Switch;
+import android.widget.ScrollView;
 import java.util.Random;
 
 public class MainActivity extends Activity {
@@ -28,6 +40,12 @@ public class MainActivity extends Activity {
     private boolean sessionRunning = false;
     private int secondsLeft = 30, hits = 0, misses = 0;
     private long sessionStartedAt, reactionTotal = 0, lastTargetAt;
+    private SensorManager sensorManager;
+    private Sensor gyroSensor;
+    private TextView gyroStatus;
+    private boolean sensitivityPageVisible = false;
+    private int[] calculatedValues = new int[4];
+    private String calculatedProfileName = "";
     private final Runnable timerTick = new Runnable() {
         @Override public void run() {
             if (!sessionRunning) return;
@@ -57,6 +75,7 @@ public class MainActivity extends Activity {
         desc.setPadding(dp(8), dp(8), dp(8), dp(24));
         root.addView(desc, matchWrap());
 
+        addButton(root, "مساعد الحساسية والجيروسكوب", v -> showSensitivityHelper());
         addButton(root, "مدرب سرعة التصويب", v -> showAimTrainer());
         addButton(root, "محاكاة ارتداد السلاح", v -> recoil());
         addButton(root, "معاينة تخطيط HUD", v -> showToast("معاينة تخطيط HUD قيد التطوير."));
@@ -65,6 +84,128 @@ public class MainActivity extends Activity {
         status.setPadding(dp(8), dp(24), dp(8), dp(8));
         root.addView(status, matchWrap());
         setContentView(root);
+    }
+
+
+    private void showSensitivityHelper() {
+        sessionRunning = false;
+        handler.removeCallbacks(timerTick);
+        sensitivityPageVisible = true;
+        LinearLayout page = makeColumn();
+        ScrollView scroll = new ScrollView(this);
+        TextView title = text("مساعد الحساسية والجيروسكوب", 23, Color.rgb(20,45,50));
+        title.setGravity(Gravity.CENTER);
+        page.addView(title, matchWrap());
+        TextView help = text("اختر السلاح والمنظار، ثم احسب ملفاً مقترحاً واحفظه. أدخل القيم يدوياً في إعدادات PUBG.", 14, Color.DKGRAY);
+        help.setPadding(0, dp(8), 0, dp(12));
+        page.addView(help, matchWrap());
+
+        page.addView(text("نوع السلاح", 16, teal), matchWrap());
+        Spinner weapon = new Spinner(this);
+        String[] weapons = {"رشاش هجومي", "رشاش خفيف", "قناص"};
+        weapon.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, weapons));
+        page.addView(weapon, matchWrap());
+
+        page.addView(text("المنظار", 16, teal), matchWrap());
+        Spinner scope = new Spinner(this);
+        String[] scopes = {"بدون منظار / النقطة الحمراء", "2x", "3x", "4x", "6x", "8x"};
+        scope.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, scopes));
+        page.addView(scope, matchWrap());
+
+        Switch gyro = new Switch(this);
+        gyro.setText("تضمين إعدادات الجيروسكوب");
+        gyro.setChecked(true);
+        page.addView(gyro, matchWrap());
+
+        gyroStatus = text("جارٍ فحص مستشعر الجيروسكوب...", 14, teal);
+        gyroStatus.setPadding(0, dp(10), 0, dp(10));
+        page.addView(gyroStatus, matchWrap());
+
+        TextView values = text("لم يتم حساب الإعدادات بعد.", 15, Color.DKGRAY);
+        values.setPadding(dp(8), dp(12), dp(8), dp(12));
+        page.addView(values, matchWrap());
+
+        addButton(page, "احسب الإعدادات المقترحة", v -> {
+            int w = weapon.getSelectedItemPosition();
+            int sc = scope.getSelectedItemPosition();
+            int[] camera = {120, 105, 75, 55, 35, 20};
+            int[] ads = {110, 95, 65, 45, 25, 15};
+            int[] g = {300, 260, 220, 180, 100, 70};
+            int[] ga = {300, 250, 210, 170, 90, 60};
+            int adjust = w == 1 ? 8 : (w == 2 ? -8 : 0);
+            calculatedValues[0] = clamp(camera[sc] + adjust, 5, 300);
+            calculatedValues[1] = clamp(ads[sc] + adjust, 5, 300);
+            calculatedValues[2] = gyro.isChecked() ? g[sc] : 0;
+            calculatedValues[3] = gyro.isChecked() ? ga[sc] : 0;
+            calculatedProfileName = weapons[w] + " - " + scopes[sc];
+            values.setText("الملف: " + calculatedProfileName
+                + "\nالكاميرا: " + calculatedValues[0]
+                + "\nADS: " + calculatedValues[1]
+                + "\nالجيروسكوب: " + calculatedValues[2]
+                + "\nجيروسكوب ADS: " + calculatedValues[3]
+                + "\n\nقيم بداية قابلة للتخصيص وليست قيماً مثالية مضمونة. اختبرها في ساحة التدريب وعدّلها تدريجياً.");
+        });
+
+        addButton(page, "حفظ ملف الإعدادات", v -> {
+            if (calculatedProfileName.isEmpty()) { showToast("احسب الإعدادات أولاً."); return; }
+            SharedPreferences prefs = getSharedPreferences("sensitivity_profiles", MODE_PRIVATE);
+            prefs.edit().putInt(calculatedProfileName + "_camera", calculatedValues[0])
+                .putInt(calculatedProfileName + "_ads", calculatedValues[1])
+                .putInt(calculatedProfileName + "_gyro", calculatedValues[2])
+                .putInt(calculatedProfileName + "_gyro_ads", calculatedValues[3]).apply();
+            showToast("تم حفظ الملف على الهاتف.");
+        });
+
+        addButton(page, "نسخ القيم لتطبيقها داخل اللعبة", v -> {
+            if (calculatedProfileName.isEmpty()) { showToast("احسب الإعدادات أولاً."); return; }
+            String out = calculatedProfileName + "\nالكاميرا: " + calculatedValues[0]
+                + "\nADS: " + calculatedValues[1] + "\nالجيروسكوب: " + calculatedValues[2]
+                + "\nجيروسكوب ADS: " + calculatedValues[3];
+            ClipboardManager cb = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            cb.setPrimaryClip(ClipData.newPlainText("إعدادات الحساسية", out));
+            showToast("نُسخت القيم. أدخلها يدوياً في إعدادات PUBG.");
+        });
+        addButton(page, "العودة للرئيسية", v -> { sensitivityPageVisible = false; showHome(); });
+        scroll.addView(page);
+        setContentView(scroll);
+        updateGyroStatus();
+    }
+
+    private int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private void updateGyroStatus() {
+        if (gyroStatus == null) return;
+        if (sensorManager == null) sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+        gyroSensor = sensorManager == null ? null : sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+        gyroStatus.setText(gyroSensor == null
+            ? "مستشعر الجيروسكوب غير متاح على هذا الهاتف."
+            : "مستشعر الجيروسكوب متاح. حرّك الهاتف لرؤية القراءة الحية.");
+    }
+
+    private final SensorEventListener gyroListener = new SensorEventListener() {
+        @Override public void onSensorChanged(SensorEvent event) {
+            if (!sensitivityPageVisible || gyroStatus == null || event.values.length < 3) return;
+            gyroStatus.setText(String.format(java.util.Locale.US,
+                "الجيروسكوب يعمل | X: %.2f  Y: %.2f  Z: %.2f راديان/ث",
+                event.values[0], event.values[1], event.values[2]));
+        }
+        @Override public void onAccuracyChanged(Sensor sensor, int accuracy) { }
+    };
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (sensitivityPageVisible) {
+            updateGyroStatus();
+            if (sensorManager != null && gyroSensor != null)
+                sensorManager.registerListener(gyroListener, gyroSensor, SensorManager.SENSOR_DELAY_UI);
+        }
+    }
+
+    @Override protected void onPause() {
+        if (sensorManager != null) sensorManager.unregisterListener(gyroListener);
+        super.onPause();
     }
 
     private void showAimTrainer() {
