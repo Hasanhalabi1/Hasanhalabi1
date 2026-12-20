@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download Repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Setup Java 17
@@ -28,10 +28,11 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
 
       - name: Install Android SDK Packages
         run: |
-          yes | sdkmanager --licenses
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
       - name: Setup Gradle 8.9
@@ -39,7 +40,7 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Check ZIP File
+      - name: Verify ZIP
         run: |
           ls -lah
           test -f PUBG_Mobile_Toolkit_Android_AR.zip
@@ -47,15 +48,12 @@ jobs:
       - name: Extract Project
         run: |
           unzip -o PUBG_Mobile_Toolkit_Android_AR.zip
-          echo "Project files:"
-          ls -lah PUBG_Mobile_Toolkit
           test -f PUBG_Mobile_Toolkit/settings.gradle
           test -f PUBG_Mobile_Toolkit/app/build.gradle
 
       - name: Build APK
         working-directory: PUBG_Mobile_Toolkit
-        run: |
-          gradle --no-daemon assembleDebug
+        run: gradle --no-daemon assembleDebug
 
       - name: Verify APK
         run: |
@@ -69,3 +67,4 @@ jobs:
           path: PUBG_Mobile_Toolkit/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+concurrency: 
