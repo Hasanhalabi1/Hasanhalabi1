@@ -146,6 +146,19 @@ public class MainActivity extends Activity {
                 + "\n\nقيم بداية قابلة للتخصيص وليست قيماً مثالية مضمونة. اختبرها في ساحة التدريب وعدّلها تدريجياً.");
         });
 
+        addButton(page, "استرجاع الملف المحفوظ", v -> {
+            if (calculatedProfileName.isEmpty()) { showToast("احسب الإعدادات أولاً لتحديد اسم الملف."); return; }
+            SharedPreferences prefs = getSharedPreferences("sensitivity_profiles", MODE_PRIVATE);
+            if (!prefs.contains(calculatedProfileName + "_camera")) { showToast("لا يوجد ملف محفوظ لهذا الاختيار."); return; }
+            calculatedValues[0] = prefs.getInt(calculatedProfileName + "_camera", 0);
+            calculatedValues[1] = prefs.getInt(calculatedProfileName + "_ads", 0);
+            calculatedValues[2] = prefs.getInt(calculatedProfileName + "_gyro", 0);
+            calculatedValues[3] = prefs.getInt(calculatedProfileName + "_gyro_ads", 0);
+            values.setText("الملف المحفوظ: " + calculatedProfileName
+                + "\nالكاميرا: " + calculatedValues[0] + "\nADS: " + calculatedValues[1]
+                + "\nالجيروسكوب: " + calculatedValues[2] + "\nجيروسكوب ADS: " + calculatedValues[3]);
+        });
+
         addButton(page, "حفظ ملف الإعدادات", v -> {
             if (calculatedProfileName.isEmpty()) { showToast("احسب الإعدادات أولاً."); return; }
             SharedPreferences prefs = getSharedPreferences("sensitivity_profiles", MODE_PRIVATE);
@@ -179,9 +192,13 @@ public class MainActivity extends Activity {
         if (gyroStatus == null) return;
         if (sensorManager == null) sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
         gyroSensor = sensorManager == null ? null : sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
-        gyroStatus.setText(gyroSensor == null
-            ? "مستشعر الجيروسكوب غير متاح على هذا الهاتف."
-            : "مستشعر الجيروسكوب متاح. حرّك الهاتف لرؤية القراءة الحية.");
+        sensorManager.unregisterListener(gyroListener);
+        if (gyroSensor == null) {
+            gyroStatus.setText("مستشعر الجيروسكوب غير متاح على هذا الهاتف.");
+        } else {
+            gyroStatus.setText("مستشعر الجيروسكوب متاح. حرّك الهاتف لرؤية القراءة الحية.");
+            sensorManager.registerListener(gyroListener, gyroSensor, SensorManager.SENSOR_DELAY_UI);
+        }
     }
 
     private final SensorEventListener gyroListener = new SensorEventListener() {
